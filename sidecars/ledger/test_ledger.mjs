@@ -26,7 +26,7 @@ import {
   parseWindowsWorkerMessage,
 } from './traffic.mjs';
 import { startLedgerServer } from './server.mjs';
-import { buildCdpRuntimeBundle } from './cdp_modal.mjs';
+import { buildCdpRuntimeBundle, isAntigravityUiTarget } from './cdp_modal.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = join(__dirname, '..', '..');
@@ -208,6 +208,44 @@ function auditUiCopyAndScrollbars() {
   // Validate generated CDP runtime bundle compiles cleanly as JS
   const { code } = buildCdpRuntimeBundle(123456);
   new Function(code);
+
+  // Verify CDP target matching supports both Antigravity 2.40+ HTTP and legacy HTTPS origins
+  const ws = 'ws://127.0.0.1:63392/devtools/page/abc';
+  assert.equal(
+    isAntigravityUiTarget(
+      { type: 'page', url: 'http://127.0.0.1:63395/#t=abc', webSocketDebuggerUrl: ws },
+      { lsAddress: 'localhost:63395' }
+    ),
+    true
+  );
+  assert.equal(
+    isAntigravityUiTarget(
+      { type: 'page', url: 'http://127.0.0.1:5341/', webSocketDebuggerUrl: ws },
+      { lsAddress: 'localhost:63395' }
+    ),
+    false
+  );
+  assert.equal(
+    isAntigravityUiTarget(
+      { type: 'page', url: 'https://127.0.0.1:49858/', webSocketDebuggerUrl: ws },
+      { lsAddress: 'localhost:49859' }
+    ),
+    true
+  );
+  assert.equal(
+    isAntigravityUiTarget(
+      { type: 'page', url: 'http://127.0.0.1:63395/', webSocketDebuggerUrl: ws },
+      { lsAddress: '' }
+    ),
+    true
+  );
+  assert.equal(
+    isAntigravityUiTarget(
+      { type: 'page', url: 'http://localhost:64316/?token=123', webSocketDebuggerUrl: ws },
+      { lsAddress: 'localhost:63395' }
+    ),
+    false
+  );
 }
 
 function encodeVarint(n) {

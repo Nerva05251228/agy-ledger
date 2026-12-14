@@ -1,7 +1,7 @@
 /**
  * Non-intrusive Chrome DevTools Protocol (CDP) injector for agy-ledger.
  *
- * - Connects strictly to Antigravity UI pages (`https://127.0.0.1:<port>/...`)
+ * - Connects strictly to Antigravity UI pages (`http(s)://127.0.0.1:<port>/...`)
  * - Docks an inline capsule Shadow DOM host (`#agy-ledger-pill-host`) inside
  *   `.agy-composer-footer` right before the right-hand controls (never overlaps
  *   the sidebar Settings area or `#agy-capsule-host`)
@@ -38,20 +38,36 @@ export function resolveCdpPortFile() {
   return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'Antigravity', 'DevToolsActivePort');
 }
 
-export function isAntigravityUiTarget(target) {
-  return Boolean(
-    target &&
-      target.type === 'page' &&
-      /^https:\/\/127\.0\.0\.1:\d+\//.test(target.url || '') &&
-      target.webSocketDebuggerUrl
-  );
+function parseLoopbackLsPort(lsAddress) {
+  const m = /^(?:127\.0\.0\.1|localhost):([1-9]\d{0,4})$/.exec(String(lsAddress || '').trim());
+  if (!m) return null;
+  const port = Number(m[1]);
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? String(port) : null;
+}
+
+export function isAntigravityUiTarget(target, options) {
+  if (!target || target.type !== 'page' || !target.webSocketDebuggerUrl) {
+    return false;
+  }
+  const m = /^(https?):\/\/127\.0\.0\.1:(\d+)\//.exec(target.url || '');
+  if (!m) return false;
+  const [, protocol, port] = m;
+  if (protocol === 'https') return true;
+  const hasExplicitLsAddress =
+    options && typeof options === 'object' && Object.prototype.hasOwnProperty.call(options, 'lsAddress');
+  const lsPort = parseLoopbackLsPort(hasExplicitLsAddress ? options.lsAddress : process.env.ANTIGRAVITY_LS_ADDRESS);
+  return !lsPort || port === lsPort;
 }
 
 function buildOverlayClientScript(stylesCss) {
   return `
 (function () {
   'use strict';
-  if (typeof location === 'undefined' || location.protocol !== 'https:' || location.hostname !== '127.0.0.1') {
+  if (
+    typeof location === 'undefined' ||
+    (location.protocol !== 'https:' && location.protocol !== 'http:') ||
+    location.hostname !== '127.0.0.1'
+  ) {
     return;
   }
 
@@ -1176,7 +1192,14 @@ export function startCdpModalInjector(collector, options = {}) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const targets = await res.json();
       lastListAt = now;
-      cachedPages = Array.isArray(targets) ? targets.filter(isAntigravityUiTarget) : [];
+      cachedPages = Array.isArray(targets)
+        ? targets.filter((t) =>
+            isAntigravityUiTarget(
+              t,
+              Object.prototype.hasOwnProperty.call(options, 'lsAddress') ? { lsAddress: options.lsAddress } : undefined
+            )
+          )
+        : [];
       const activeIds = new Set(cachedPages.map((t) => t.id));
       for (const [id, entry] of sockets.entries()) {
         if (!activeIds.has(id)) {
